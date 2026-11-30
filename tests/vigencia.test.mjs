@@ -78,6 +78,16 @@ const deshecho = V.recomputeFromPayments({ ...dic, payments: [] });
 eq("borrar ese pago vuelve al 30/11, no a 'sin plan'", deshecho.end, "2026-11-30");
 eq("…y sigue conservando la base", deshecho.base?.end, "2026-11-30");
 
+console.log("\n▸ Plan vencido: se bloquea desde el lunes siguiente");
+eq("vence lunes 30/11 → bloqueo el lunes 7/12", V.bloqueoDesde("2026-11-30"), "2026-12-07");
+eq("vence miércoles 2/12 → bloqueo el lunes 7/12", V.bloqueoDesde("2026-12-02"), "2026-12-07");
+eq("vence domingo 6/12 → bloqueo el lunes 7/12", V.bloqueoDesde("2026-12-06"), "2026-12-07");
+eq("sin fecha → sin bloqueo", V.bloqueoDesde(null), null);
+eq("el domingo 6/12 todavía ve su semana", V.planBloqueado(ini, "2026-12-06"), false);
+eq("el lunes 7/12 ya está bloqueado", V.planBloqueado(ini, "2026-12-07"), true);
+eq("si pagó a tiempo no se bloquea", V.planBloqueado(dic, "2026-12-07"), false);
+eq("sin plan registrado no se bloquea", V.planBloqueado(null, "2027-01-01"), false);
+
 console.log("\n" + "─".repeat(52));
 if (failed) { console.log(`✗ ${failed} fallaron de ${passed + failed}`); failures.forEach((f) => console.log("  · " + f)); process.exit(1); }
 console.log(`✓ ${passed} verificaciones, todas correctas.`);

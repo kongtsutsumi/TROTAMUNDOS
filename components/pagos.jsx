@@ -4,7 +4,8 @@
 //   · alumno: tarjeta de vigencia (en Inicio) y pestaña Pagos con su historial;
 //   · coach: panel de pagos (registrar, renovar, corregir fechas, borrar un pago mal
 //     registrado) e insignia en el listado.
-// Un plan vencido NO bloquea nada: solo avisa.
+// Un plan vencido avisa y, desde el lunes siguiente al vencimiento, el alumno deja de ver
+// sus sesiones (si el coach tiene activado "Bloquear el plan vencido").
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { Trash2, Plus, Check, Settings, ChevronDown, ChevronRight, Wallet } from "lucide-react";
 import { COLORS } from "../lib/plan-engine.mjs";
@@ -262,7 +263,7 @@ function FormularioFechas({ alumno, actual, onListo, onCancelar }) {
 }
 
 function FormularioAjustes({ ajustes, onGuardado, onCancelar }) {
-  const [v, setV] = useState({ warnDays: ajustes?.warnDays ?? 7, monthlyFee: ajustes?.monthlyFee ?? "" });
+  const [v, setV] = useState({ warnDays: ajustes?.warnDays ?? 7, monthlyFee: ajustes?.monthlyFee ?? "", bloquearVencidos: ajustes?.bloquearVencidos !== false });
   const [error, setError] = useState("");
   const guardar = async () => {
     const r = await pagosOp("ajustes", { settings: v });
@@ -280,6 +281,12 @@ function FormularioAjustes({ ajustes, onGuardado, onCancelar }) {
         </label>
       </div>
       <p className="text-[11px]" style={{ color: COLORS.textMuted }}>La mensualidad se usa para llenar el monto al registrar un pago.</p>
+      <label className="flex items-start gap-2 text-xs cursor-pointer" style={{ color: COLORS.textPrimary }}>
+        <input type="checkbox" checked={v.bloquearVencidos} onChange={(e) => setV({ ...v, bloquearVencidos: e.target.checked })} className="mt-0.5" data-testid="ajuste-bloquear" />
+        <span>Bloquear el plan vencido desde el lunes siguiente
+          <span className="block text-[11px]" style={{ color: COLORS.textMuted }}>El alumno termina la semana en que vence; desde el lunes ya no ve sus sesiones ni le llegan al reloj, hasta que registres su pago.</span>
+        </span>
+      </label>
       {error && <p className="text-xs" style={{ color: COLORS.hard }}>{error}</p>}
       <div className="flex gap-2">
         <button onClick={guardar} className="px-4 py-2 rounded-xl text-sm font-bold" style={{ background: COLORS.track, color: COLORS.lane }}>Guardar ajustes</button>
@@ -317,7 +324,7 @@ export function CobrosPanel({ roster, data, reload }) {
           <Settings size={13} /> Ajustes
         </button>
       </div>
-      <p className="text-xs mb-3" style={{ color: COLORS.textMuted }}>Plan mensual · se avisa {data?.settings?.warnDays ?? 7} días antes de vencer · un plan vencido solo avisa, no bloquea.</p>
+      <p className="text-xs mb-3" style={{ color: COLORS.textMuted }}>Plan mensual · se avisa {data?.settings?.warnDays ?? 7} días antes de vencer · {data?.settings?.bloquearVencidos === false ? "un plan vencido solo avisa, no bloquea." : "un plan vencido se bloquea desde el lunes siguiente."}</p>
       {verAjustes && <FormularioAjustes ajustes={data?.settings} onCancelar={() => setVerAjustes(false)} onGuardado={async () => { setVerAjustes(false); await reload(); }} />}
       <div className="grid grid-cols-4 gap-2 mb-3">
         {cuadros.map(([id, etiqueta]) => {
@@ -403,6 +410,26 @@ export function CobrosPanel({ roster, data, reload }) {
           );
         })}
       </div>
+    </div>
+  );
+}
+
+// Lo que ve el alumno en Inicio y en Plan cuando su plan está bloqueado por falta de pago.
+export function PlanBloqueado({ data: d, onPagos }) {
+  const st = d?.status;
+  return (
+    <div className="rounded-2xl p-5 text-center" data-testid="plan-bloqueado"
+      style={{ background: COLORS.hard + "14", border: `1px solid ${COLORS.hard}66` }}>
+      <Wallet size={26} style={{ color: COLORS.hard, margin: "0 auto" }} />
+      <div className="mt-2 text-lg font-bold uppercase" style={{ fontFamily: "'Oswald', sans-serif", color: COLORS.textPrimary }}>Tu plan está vencido</div>
+      <p className="mt-1 text-sm" style={{ color: COLORS.textMuted }}>
+        {st?.end ? `Venció el ${formatDMY(st.end)}. ` : ""}Comunícate con tu coach para renovarlo y volver a ver tus sesiones.
+      </p>
+      {onPagos && (
+        <button onClick={onPagos} className="mt-3 text-sm font-semibold inline-flex items-center gap-0.5" style={{ color: COLORS.track }}>
+          Ver mis pagos <ChevronRight size={15} />
+        </button>
+      )}
     </div>
   );
 }

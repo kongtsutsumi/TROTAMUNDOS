@@ -14,7 +14,7 @@ import {
   asegurarVigenciaInicial, leerAjustes, limpiarAjustes, guardarAjustes,
   leerMembresia, leerTodas, guardarMembresia,
 } from "../../../lib/pagos-servidor";
-import { applyPayment, recomputeFromPayments, setDates, membershipStatus, todayIn } from "../../../lib/vigencia.mjs";
+import { applyPayment, recomputeFromPayments, setDates, membershipStatus, todayIn, planBloqueado, bloqueoDesde } from "../../../lib/vigencia.mjs";
 
 export const dynamic = "force-dynamic";
 
@@ -47,7 +47,12 @@ export async function POST(request) {
         start: m.start, end: m.end,
         payments: (m.payments || []).map(({ id, paidOn, months, from, to, amount }) => ({ id, paidOn, months, from, to, amount })),
       } : null,
-      status: membershipStatus(m, hoy, ajustes.warnDays),
+      status: {
+        ...membershipStatus(m, hoy, ajustes.warnDays),
+        // Desde el lunes siguiente al vencimiento no ve sus sesiones (si su coach lo usa).
+        bloqueado: ajustes.bloquearVencidos !== false && planBloqueado(m, hoy),
+        bloqueoDesde: ajustes.bloquearVencidos !== false ? bloqueoDesde(m?.end) : null,
+      },
       settings: { warnDays: ajustes.warnDays, monthlyFee: ajustes.monthlyFee },
       today: hoy,
     });

@@ -9,7 +9,7 @@ import {
   Minus, X, ChevronRight, ChevronLeft, ChevronDown, RotateCw, Activity, Search, AlertCircle, Lock, KeyRound,
   FileText, RefreshCcw, Trash2, BarChart2, Clock, Edit3, Download, QrCode, CalendarDays, Watch, LogOut, Megaphone, Pin, Send, Link2, Home, Wallet, Bell, BellOff, UserCog, HeartPulse,
 } from "lucide-react";
-import { useMyMembership, MembershipCard, MembershipLinea, PagosAlumno, CobrosPanel, MembershipBadge, useMemberships, statusOf } from "../components/pagos";
+import { useMyMembership, MembershipCard, MembershipLinea, PagosAlumno, CobrosPanel, MembershipBadge, useMemberships, statusOf, PlanBloqueado } from "../components/pagos";
 import { PanelCoaches } from "../components/coaches";
 import { ConsentimientoAntesDeConectar, PermisosDelReloj } from "../components/consentimiento";
 import { ConexionGarmin } from "../components/garmin";
@@ -5821,6 +5821,8 @@ function StudentPortal({ studentId, refreshRoster, onBack }) {
   const [pestana, setPestana] = useState("inicio");
   // Vigencia del plan y pagos (una sola petición para Inicio y Pagos).
   const miPlan = useMyMembership();
+  // Plan vencido y bloqueado (desde el lunes siguiente al vencimiento): no ve sus sesiones.
+  const planBloqueado = !!miPlan.data?.status?.bloqueado;
   // Datos de salud del reloj (una sola petición para Inicio y Salud).
   const { salud, recargar: recargarSalud } = useSalud(studentId);
   // Cuántas publicaciones del muro tiene sin leer: se mira al entrar y cada minuto.
@@ -6112,8 +6114,8 @@ function StudentPortal({ studentId, refreshRoster, onBack }) {
             </h1>
           </div>
           {/* Resumen de cada sección, en este orden: pagos, plan, salud y anuncios. */}
-          <MembershipLinea data={miPlan.data} onMore={() => irA("perfil")} />
-          {currentWeekData && submitSlots.length > 0 && (
+          {planBloqueado ? <PlanBloqueado data={miPlan.data} onPagos={() => irA("perfil")} /> : <MembershipLinea data={miPlan.data} onMore={() => irA("perfil")} />}
+          {!planBloqueado && currentWeekData && submitSlots.length > 0 && (
             <div className="rounded-2xl p-4" style={{ background: COLORS.surface, border: `1px solid ${COLORS.border}` }}>
               <div className="flex items-center justify-between gap-2 mb-2">
                 <span className="text-[11px] font-bold uppercase tracking-[0.12em]" style={{ color: COLORS.textMuted }}>{inicioPendiente ? "Tu primera semana" : "Esta semana"}</span>
@@ -6136,7 +6138,7 @@ function StudentPortal({ studentId, refreshRoster, onBack }) {
           )}
           {/* El entrenamiento del día, completo: la misma tarjeta que en Plan, con sus ritmos,
               el detalle de la sesión, "Iniciar entrenamiento" y el registro. */}
-          {currentWeekData && activeLogWeek === todayWeekNum && !inicioPendiente && (
+          {!planBloqueado && currentWeekData && activeLogWeek === todayWeekNum && !inicioPendiente && (
             <div data-testid="entrenamiento-de-hoy">
               <div className="text-[11px] font-bold uppercase tracking-[0.12em] mb-2 px-1" style={{ color: COLORS.textMuted }}>Tu entrenamiento de hoy</div>
               {currentWeekData.plan?.[todayDowIndex]?.paceKey ? (
@@ -6174,7 +6176,11 @@ function StudentPortal({ studentId, refreshRoster, onBack }) {
           onActualizado={async () => { await recargarSalud(); await reloadStudent(); }} />
       )}
 
-      {pestana === "semana" && needsYesterdayConfirm && (
+      {student && pestana === "semana" && planBloqueado && (
+        <PlanBloqueado data={miPlan.data} onPagos={() => irA("perfil")} />
+      )}
+
+      {pestana === "semana" && !planBloqueado && needsYesterdayConfirm && (
         <div className="rounded-xl p-4 mb-4" style={{ background: COLORS.moderate + "18", border: `1px solid ${COLORS.moderate}55` }}>
           <p className="text-sm font-semibold mb-1" style={{ color: COLORS.textPrimary }}>
             ¿Completaste tu sesión de {DAYS[yesterdayIdx]}?
@@ -6195,7 +6201,7 @@ function StudentPortal({ studentId, refreshRoster, onBack }) {
         </div>
       )}
 
-      {student && week && pestana === "semana" && (
+      {student && week && pestana === "semana" && !planBloqueado && (
         <div>
           <div className="rounded-xl p-4 mb-4 flex items-center justify-between flex-wrap gap-3"
             style={{ background: COLORS.surface2, border: `1px solid ${COLORS.track}` }}>
@@ -6369,7 +6375,7 @@ function StudentPortal({ studentId, refreshRoster, onBack }) {
         </div>
       )}
 
-      {student && pestana === "semana" && (
+      {student && pestana === "semana" && !planBloqueado && (
         <div className="mt-6 space-y-3">
           <h2 className="text-lg font-semibold" style={{ fontFamily: "'Oswald', sans-serif", color: COLORS.textPrimary }}>Tu progreso</h2>
           <ProgressChart student={student} activeWeekNum={activeWeekNum} />
