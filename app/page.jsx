@@ -84,7 +84,7 @@ import {
   getAnomalyWarnings,
   getCustomBlocks,
   getCyclePosition,
-  getDefaultTitle,
+  getDefaultTitle, ajustarDiaEditado, getRunWalkPlan, kmDeRunWalk, conEtapaEditada, RUNWALK_REPS_OPCIONES, RUNWALK_TROTE_OPCIONES,
   getDisplayWeekLabel,
   getIPace,
   getRPace,
@@ -1875,11 +1875,50 @@ function LapCard({ day: dayRaw, index, mode, log, onChangeDay, onChangeLog, isTo
                       const runWalk = e.target.checked;
                       const defaultTitles = ["Easy", "Recuperación", "Run/Walk"];
                       const type = defaultTitles.includes(day.type) ? (getDefaultTitle("E", day.isMondayRecovery, runWalk) ?? day.type) : day.type;
-                      onChangeDay(index, { ...day, runWalk, type });
+                      onChangeDay(index, runWalk ? { ...day, runWalk, type } : { ...day, runWalk, type, rwReps: null, rwTroteMin: null });
                     }} style={{ accentColor: COLORS.track }} />
                   Estructurar como Run/Walk
                 </label>
               )}
+              {day.paceKey === "E" && day.runWalk && !day.isSpeedDay && (() => {
+                // Run/Walk: el coach fija las repeticiones y los minutos de trote (caminata de 1'),
+                // y los km se recalculan con el ritmo suave. En los planes por etapas
+                // (principiante/fitness) se editan las repeticiones y el trote de la etapa.
+                const etapa = !!day.stageLabel;
+                const auto = etapa ? null : getRunWalkPlan({ ...day, rwReps: null, rwTroteMin: null });
+                const reps = etapa ? day.stageReps : (day.rwReps ?? "");
+                const trote = etapa ? day.stageRun : (day.rwTroteMin ?? "");
+                const cambiar = (campo, valor) => {
+                  if (etapa) { onChangeDay(index, conEtapaEditada(day, campo === "reps" ? { reps: valor } : { run: valor })); return; }
+                  const next = { ...day, [campo === "reps" ? "rwReps" : "rwTroteMin"]: valor };
+                  const libre = !next.rwReps && !next.rwTroteMin;
+                  onChangeDay(index, libre ? next : { ...next, km: kmDeRunWalk(next) });
+                };
+                const opcionesReps = [...new Set([...RUNWALK_REPS_OPCIONES, ...(etapa ? [day.stageReps] : [])])].sort((a, b) => a - b);
+                const opcionesTrote = [...new Set([...RUNWALK_TROTE_OPCIONES, ...(etapa ? [day.stageRun] : [])])].sort((a, b) => a - b);
+                const estilo = { background: COLORS.bg, color: COLORS.lane, border: `1px solid ${COLORS.border}` };
+                return (
+                  <div className="col-span-2 flex flex-wrap gap-2 pt-1" style={{ borderTop: `1px dashed ${COLORS.border}` }} data-testid="editor-runwalk">
+                    <div style={{ minWidth: 90 }}>
+                      <label className="block text-[9px] uppercase tracking-wide mb-1" style={{ color: COLORS.textMuted }}>Repeticiones</label>
+                      <select value={reps} onChange={(e) => cambiar("reps", e.target.value ? Number(e.target.value) : null)}
+                        className="w-full rounded px-1.5 py-1 text-[11px]" style={estilo} data-testid="runwalk-reps">
+                        {!etapa && <option value="">Auto ({auto.reps})</option>}
+                        {opcionesReps.map((v) => <option key={v} value={v}>{v}</option>)}
+                      </select>
+                    </div>
+                    <div style={{ minWidth: 90 }}>
+                      <label className="block text-[9px] uppercase tracking-wide mb-1" style={{ color: COLORS.textMuted }}>Trote (min)</label>
+                      <select value={trote} onChange={(e) => cambiar("trote", e.target.value ? Number(e.target.value) : null)}
+                        className="w-full rounded px-1.5 py-1 text-[11px]" style={estilo} data-testid="runwalk-trote">
+                        {!etapa && <option value="">Auto ({auto.blockMin}')</option>}
+                        {opcionesTrote.map((v) => <option key={v} value={v}>{v}'</option>)}
+                      </select>
+                    </div>
+                    <div className="self-end text-[11px] pb-1" style={{ color: COLORS.textMuted }}>+ caminata {etapa ? day.stageWalk : 1}'</div>
+                  </div>
+                );
+              })()}
               {day.paceKey === "E" && !day.stageLabel && !day.isSpeedDay && !conProgresiones(day) && (
                 <label className="col-span-2 flex items-center gap-2 text-xs cursor-pointer" style={{ color: COLORS.textMuted }}>
                   <input type="checkbox" checked={conStrides(day)} onChange={(e) => {
@@ -2916,6 +2955,7 @@ function SemanaDelPanorama({ student, weekNum, onFijar, busy }) {
         const { descansoPorVolumen, ...resto } = newDay;
         dia = { ...resto, kmFijado: true };
       }
+      dia = ajustarDiaEditado(anterior, dia, student?.paces, { isMondayRecovery: index === 0 && anterior?.slot === "easy" });
       let plan = sem.plan.map((d, i) => (i === index ? dia : d));
       if (seReajusta) plan = repartirVolumen(plan, sem.weeklyKm).plan;
       return { ...sem, plan };
@@ -3784,6 +3824,7 @@ function CoachDashboard({ roster: rosterProp, refreshRoster: refreshRosterProp, 
         const { descansoPorVolumen, ...resto } = newDay;
         dia = { ...resto, kmFijado: true };
       }
+      dia = ajustarDiaEditado(anterior, dia, s.paces, { isMondayRecovery: index === 0 && anterior?.slot === "easy" });
       let plan = week.plan.map((d, i) => (i === index ? dia : d));
       const seReajusta = !isFitnessGoal(s.goal) && week.weeklyKm > 0 && !["principiante", "fitness"].includes(week.phase);
       if (seReajusta) plan = repartirVolumen(plan, week.weeklyKm).plan;
@@ -4002,20 +4043,7 @@ function CoachDashboard({ roster: rosterProp, refreshRoster: refreshRosterProp, 
     setBusy(false);
   };
 
-  const refreshTitles = async () => {
-    if (!student) return;
-    setBusy(true);
-    const cw = student.currentWeek;
-    const week = student.weeks[cw];
-    const newPlan = week.plan.map((d, i) => {
-      const isMondayRecovery = i === 0 && d.slot === "easy";
-      return { ...d, type: getDefaultTitle(d.paceKey, isMondayRecovery, d.runWalk) ?? d.type };
-    });
-    const updated = { ...student, weeks: { ...student.weeks, [cw]: { ...week, plan: newPlan } } };
-    await safeSet(`student:${student.id}`, updated);
-    setStudent(updated);
-    setBusy(false);
-  };
+
 
   // Fija (o libera, con semana = null) una semana futura editada desde el panorama.
   const fijarSemanaDelPanorama = async (wk, semana) => {
@@ -4418,13 +4446,6 @@ const resetPlan = async () => {
 
               {showOtros && (
                 <div className="rounded-lg p-3 mb-4 flex flex-wrap gap-2" style={{ background: COLORS.surface2, border: `1px solid ${COLORS.border}` }}>
-                  {isViewingLive && (
-                    <button onClick={refreshTitles} disabled={busy}
-                      className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-semibold"
-                      style={{ background: COLORS.bg, color: COLORS.lane, border: `1px solid ${COLORS.border}` }}>
-                      <RefreshCcw size={14} /> Actualizar títulos
-                    </button>
-                  )}
                   {isViewingLive && !isFitnessGoal(student.goal) && student.level !== "principiante" && (
                     <button onClick={() => setShowIntermediateRace((v) => !v)} disabled={busy}
                       className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-semibold"
